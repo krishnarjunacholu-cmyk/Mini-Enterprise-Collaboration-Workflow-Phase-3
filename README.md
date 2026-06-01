@@ -833,6 +833,584 @@ FROM approvals
 GROUP BY status;
 ```
 
+## Phase 3 Day 1 — Document Management + Audit Logs
+
+Phase 3 Day 1 adds enterprise document handling, file versioning, task-based document access, and immutable audit tracking. Notifications and AI insights are not part of this phase.
+
+Document features:
+
+- Authenticated document upload
+- Authenticated document download
+- Safe file name handling
+- Per-task and per-file document versioning
+- Separate saved files for every version
+- Task-based document access rules
+- Supported file types: `pdf`, `doc`, `docx`, `xls`, `xlsx`, `png`, `jpg`, `jpeg`, `txt`
+- Maximum file size: 10 MB
+
+Audit log features:
+
+- Immutable audit log table
+- Admin-only audit log API
+- Admin-only frontend audit log page
+- Audit tracking for document upload and download
+- Audit tracking for task status update, task assignment, comment added, and approval action
+
+Document APIs:
+
+- `POST /documents/upload`
+- `GET /documents/{document_id}`
+- `GET /documents/task/{task_id}`
+
+Audit APIs:
+
+- `GET /audit-logs/`
+
+Frontend additions:
+
+- `DocumentUpload` component
+- `TaskDocuments` component
+- `AuditLogs` page at `/audit-logs`
+- Audit Logs navigation item visible only for Admin
+
+Phase 3 Day 1 backend commands:
+
+```bash
+cd backend
+venv\Scripts\activate
+alembic upgrade head
+uvicorn app.main:app --reload
+```
+
+Phase 3 Day 1 frontend commands:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Phase 3 Day 1 URLs:
+
+```text
+Backend: http://127.0.0.1:8000
+Swagger: http://127.0.0.1:8000/docs
+Frontend: http://localhost:5173
+```
+
+Phase 3 Day 1 Swagger testing checklist:
+
+- Login as Admin using `krishnarjuna.admin@example.com` / `AdminKrishnarjuna`
+- Upload a document to any task with `POST /documents/upload`
+- Download the document with `GET /documents/{document_id}`
+- List task documents with `GET /documents/task/{task_id}`
+- View audit logs with `GET /audit-logs/`
+- Confirm document upload/download audit logs are created
+- Login as Manager using `ridha.manager@example.com` / `ridha456`
+- Upload a document to a manager-accessible task
+- Try upload to an unauthorized task and confirm `403`
+- Try `GET /audit-logs/` and confirm `403`
+- Login as Employee using `sasa.employee@example.com` / `sasa987`
+- Upload a document to an assigned task
+- Try upload to an unassigned task and confirm `403`
+- Try `GET /audit-logs/` and confirm `403`
+- Upload the same file name to the same task twice and confirm the version increments
+- Try an unsupported file type and confirm `400` with `Unsupported file type`
+- Try a file larger than 10 MB and confirm `400` with `File size exceeds 10 MB limit`
+
+Phase 3 Day 1 frontend testing checklist:
+
+- Admin can see the Audit Logs menu item
+- Manager and Employee cannot see the Audit Logs menu item
+- Direct `/audit-logs` access shows Access Denied for non-admin users
+- Task detail drawer shows the Documents section
+- Edit task page shows the Documents section
+- Upload success message appears after a valid upload
+- Unsupported file type shows an error before upload
+- Download button retrieves the selected file
+- Re-uploading the same file name shows incremented versions
+
+Phase 3 Day 1 MySQL verification queries:
+
+```sql
+SHOW TABLES;
+
+SELECT *
+FROM documents
+ORDER BY created_at DESC;
+
+SELECT *
+FROM audit_logs
+ORDER BY timestamp DESC;
+
+SELECT
+    d.id,
+    d.file_name,
+    d.version,
+    d.task_id,
+    t.title AS task_title,
+    u.name AS uploaded_by,
+    d.file_path,
+    d.created_at
+FROM documents d
+LEFT JOIN tasks t ON d.task_id = t.id
+LEFT JOIN users u ON d.uploaded_by_id = u.id
+ORDER BY d.created_at DESC;
+
+SELECT
+    a.id,
+    u.name AS user_name,
+    a.action,
+    a.entity,
+    a.entity_id,
+    a.timestamp
+FROM audit_logs a
+LEFT JOIN users u ON a.user_id = u.id
+ORDER BY a.timestamp DESC;
+```
+
+Phase 3 Day 1 completion checklist:
+
+- [ ] Run Alembic migration
+- [ ] Start backend server
+- [ ] Confirm Swagger opens
+- [ ] Confirm Documents APIs appear in Swagger
+- [ ] Confirm Audit Logs API appears in Swagger
+- [ ] Test Admin document upload/download/audit logs
+- [ ] Test Manager document permissions
+- [ ] Test Employee document permissions
+- [ ] Test duplicate file version increment
+- [ ] Test unsupported file type rejection
+- [ ] Test 10 MB file size rejection
+- [ ] Start frontend server
+- [ ] Confirm task document UI works
+- [ ] Confirm admin Audit Logs page works
+- [ ] Run MySQL verification queries
+
+## Phase 3 Day 2 — Notification System
+
+Phase 3 Day 2 adds user-specific notifications for enterprise workflow actions. AI insights are not part of this phase.
+
+Notification features:
+
+- User-specific notification records
+- Read/unread tracking
+- Current-user notification list
+- Current-user unread count
+- Mark one notification as read
+- Mark all current-user notifications as read
+- Frontend notification bell with unread badge
+- Notification dropdown with read/unread state
+- 30-second unread-count polling
+
+Notification triggers:
+
+- Task assigned
+- Task status updated
+- Comment added
+- Approval submitted
+- Approval action
+- Document uploaded
+
+Notification APIs:
+
+- `GET /notifications/`
+- `GET /notifications/unread-count`
+- `PATCH /notifications/{notification_id}/read`
+- `PATCH /notifications/read-all`
+
+Security rules:
+
+- Users can view only their own notifications
+- Users can mark only their own notifications as read
+- Admins do not automatically see every user's notifications from `/notifications/`
+- System-wide monitoring remains in Audit Logs
+
+Phase 3 Day 2 backend commands:
+
+```bash
+cd backend
+venv\Scripts\activate
+alembic upgrade head
+uvicorn app.main:app --reload
+```
+
+Phase 3 Day 2 frontend commands:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Phase 3 Day 2 Swagger testing checklist:
+
+- Login as Admin using `krishnarjuna.admin@example.com` / `AdminKrishnarjuna`
+- Run `GET /notifications/` and confirm only admin notifications are returned
+- Run `GET /notifications/unread-count`
+- Mark a notification read with `PATCH /notifications/{notification_id}/read`
+- Mark all admin notifications read with `PATCH /notifications/read-all`
+- Login as Manager using `ridha.manager@example.com` / `ridha456`
+- Assign a task and confirm the assigned user receives a `task_assigned` notification
+- Perform an approval action and confirm the requester receives an `approval_action` notification
+- Confirm manager sees only manager notifications
+- Login as Employee using `sasa.employee@example.com` / `sasa987`
+- Check notifications after task assignment
+- Check notifications after approval action
+- Mark an employee notification as read
+- Try to mark another user's notification as read and confirm `403`
+- Add a comment and confirm task creator/assigned user receives `comment_added`
+- Submit approval and confirm managers receive `approval_submitted`
+- Upload a document and confirm task creator/assigned user receives `document_uploaded`
+
+Phase 3 Day 2 frontend testing checklist:
+
+- Notification bell appears in the desktop layout
+- Notification bell appears in the mobile navbar
+- Unread badge updates after workflow actions
+- Dropdown opens and lists notifications
+- Empty state shows `No notifications yet`
+- Unread notifications show unread state
+- Single notification can be marked as read
+- All notifications can be marked as read
+- Notification count refreshes without page reload
+
+Phase 3 Day 2 MySQL verification queries:
+
+```sql
+SHOW TABLES;
+
+SELECT *
+FROM notifications
+ORDER BY created_at DESC;
+
+SELECT
+    n.id,
+    u.name AS user_name,
+    n.message,
+    n.notification_type,
+    n.related_entity,
+    n.related_entity_id,
+    n.is_read,
+    n.created_at
+FROM notifications n
+LEFT JOIN users u ON n.user_id = u.id
+ORDER BY n.created_at DESC;
+
+SELECT
+    user_id,
+    COUNT(*) AS unread_count
+FROM notifications
+WHERE is_read = 0
+GROUP BY user_id;
+```
+
+Phase 3 Day 2 completion checklist:
+
+- [ ] Run Alembic migration
+- [ ] Start backend server
+- [ ] Confirm Swagger opens
+- [ ] Confirm Notifications APIs appear in Swagger
+- [ ] Test current-user notification listing
+- [ ] Test unread count
+- [ ] Test mark one notification as read
+- [ ] Test mark all notifications as read
+- [ ] Test task assignment notification
+- [ ] Test task status update notification
+- [ ] Test comment notification
+- [ ] Test approval submitted notification
+- [ ] Test approval action notification
+- [ ] Test document upload notification
+- [ ] Start frontend server
+- [ ] Confirm notification bell works
+- [ ] Run MySQL verification queries
+
+# Phase 3 — Enterprise Features & Intelligence Layer
+
+## Problem Statement
+
+Enterprise workflow systems need more than task updates. Teams also need controlled document handling, traceable audit history, user-specific communication, and dashboard intelligence that highlights operational risk before work stalls.
+
+## Objective
+
+Enhance the Mini Enterprise Collaboration system with enterprise-level document handling, audit tracking, notifications, and AI-powered dashboard insights.
+
+## Phase 3 Features
+
+- Document upload and download
+- Document version control
+- Task-based document access
+- Audit log tracking
+- Admin audit log view
+- Notification system
+- Read/unread notifications
+- Notification bell UI
+- AI-style dashboard insights
+- Combined dashboard activity feed
+- Productivity recommendations
+
+## Phase 3 APIs
+
+Document APIs:
+
+- `POST /documents/upload`
+- `GET /documents/{document_id}`
+- `GET /documents/task/{task_id}`
+
+Audit APIs:
+
+- `GET /audit-logs/`
+
+Notification APIs:
+
+- `GET /notifications/`
+- `GET /notifications/unread-count`
+- `PATCH /notifications/{notification_id}/read`
+- `PATCH /notifications/read-all`
+
+AI/Dashboard APIs:
+
+- `GET /dashboard/ai-summary`
+- `GET /dashboard/activity-feed`
+
+## AI Insight Rules
+
+The AI summary is rule-based and generated from actual project data. No external AI API is used.
+
+Signals used:
+
+- Pending tasks
+- Delayed tasks
+- High priority pending tasks
+- Tasks in review
+- Unassigned tasks
+- Pending approvals
+- Approvals on hold
+- Rejected approvals
+- Unread notifications
+- Recent comments
+- Recent activity
+- Document activity
+- Audit activity for Admin
+
+## Role-Based Intelligence
+
+Admin:
+
+- Full system insights
+- Audit log activity
+- System activity feed
+- All visible document and workflow activity
+
+Manager:
+
+- Team/relevant task insights
+- Manager-level approval insights
+- Activity related to manager-visible tasks and approvals
+- No unrelated admin-only data
+
+Employee:
+
+- Assigned task insights
+- Own approval insights
+- Own notification insights
+- No admin or unrelated team-wide data
+
+## Phase 3 Day 3 — AI Insights + Dashboard Intelligence
+
+Day 3 adds rule-based dashboard intelligence and a combined activity feed.
+
+Backend additions:
+
+- `app/services/ai_insight_service.py`
+- `GET /dashboard/ai-summary`
+- `GET /dashboard/activity-feed`
+- Dashboard summary now includes document count and unread notification count
+
+Frontend additions:
+
+- `src/api/dashboardApi.js`
+- `AISummaryPanel`
+- `ActivityFeed`
+- Dashboard intelligence layout with productivity indicators
+
+Phase 3 Day 3 backend commands:
+
+```bash
+cd backend
+venv\Scripts\activate
+uvicorn app.main:app --reload
+```
+
+Phase 3 Day 3 frontend commands:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Phase 3 Day 3 Swagger testing checklist:
+
+- `GET /dashboard/ai-summary`
+- `GET /dashboard/activity-feed`
+- `POST /documents/upload`
+- `GET /documents/{document_id}`
+- `GET /documents/task/{task_id}`
+- `GET /audit-logs/`
+- `GET /notifications/`
+- `GET /notifications/unread-count`
+- `PATCH /notifications/{notification_id}/read`
+- `PATCH /notifications/read-all`
+- `GET /tasks/kanban`
+- `PATCH /tasks/{task_id}/status`
+- `GET /tasks/{task_id}/status-history`
+- `POST /tasks/{task_id}/comments`
+- `GET /tasks/{task_id}/comments`
+- `GET /tasks/{task_id}/activity`
+- `POST /approvals/`
+- `GET /approvals/`
+- `PATCH /approvals/{approval_id}/action`
+- `GET /approvals/{approval_id}/history`
+
+Phase 3 Day 3 role-based testing checklist:
+
+- Admin can open dashboard and see system-wide AI summary
+- Admin activity feed includes audit activity
+- Admin audit logs page still works
+- Manager dashboard shows manager-visible task and approval insights
+- Manager cannot access audit logs
+- Employee dashboard shows only assigned task and own approval insights
+- Employee cannot access audit logs
+- Employee sees only own notifications
+
+Phase 3 Day 3 data condition tests:
+
+- Create a high priority pending task and confirm a high priority insight appears
+- Create a task with past due date and not `done`; confirm delayed task insight appears
+- Create a pending approval and confirm approval insight appears
+- Create unread notifications and confirm unread notification insight appears
+- Complete tasks and confirm completed task insight appears
+- Use a new/empty user and confirm no-data response is graceful
+
+Phase 3 Day 3 MySQL verification queries:
+
+```sql
+SHOW TABLES;
+
+SELECT id, title, status, priority, due_date, assigned_to_id, created_by_id
+FROM tasks
+ORDER BY id DESC;
+
+SELECT COUNT(*) AS high_priority_pending
+FROM tasks
+WHERE priority = 'high'
+AND status != 'done';
+
+SELECT COUNT(*) AS delayed_tasks
+FROM tasks
+WHERE due_date < NOW()
+AND status != 'done';
+
+SELECT status, COUNT(*) AS total
+FROM approvals
+GROUP BY status;
+
+SELECT user_id, COUNT(*) AS unread_notifications
+FROM notifications
+WHERE is_read = 0
+GROUP BY user_id;
+
+SELECT *
+FROM audit_logs
+ORDER BY timestamp DESC
+LIMIT 20;
+
+SELECT *
+FROM documents
+ORDER BY created_at DESC
+LIMIT 20;
+```
+
+Phase 3 screenshot folders:
+
+```text
+screenshots/phase3/swagger/
+screenshots/phase3/frontend/
+screenshots/phase3/mysql/
+```
+
+Phase 3 required screenshots:
+
+Swagger:
+
+- `ai_summary_api.png`
+- `activity_feed_api.png`
+- `notifications_api.png`
+- `documents_api.png`
+- `audit_logs_api.png`
+
+Frontend:
+
+- `dashboard_ai_summary.png`
+- `dashboard_activity_feed.png`
+- `notification_panel.png`
+- `document_upload_ui.png`
+- `audit_logs_page.png`
+- `final_dashboard_phase3.png`
+
+MySQL:
+
+- `documents_table.png`
+- `audit_logs_table.png`
+- `notifications_table.png`
+- `delayed_tasks_query.png`
+- `approval_summary_query.png`
+
+## Final Project Checklist
+
+Backend:
+
+- [ ] AI summary API working
+- [ ] Activity feed API working
+- [ ] Documents working
+- [ ] Audit logs working
+- [ ] Notifications working
+- [ ] Role-based access verified
+
+Frontend:
+
+- [ ] AI summary visible
+- [ ] Activity feed visible
+- [ ] Notification panel working
+- [ ] Dashboard intelligence responsive
+- [ ] Error/loading states working
+
+Testing:
+
+- [ ] Admin workflow tested
+- [ ] Manager workflow tested
+- [ ] Employee workflow tested
+- [ ] Swagger screenshots captured
+- [ ] Frontend screenshots captured
+- [ ] MySQL screenshots captured
+
+Submission:
+
+- [ ] README updated
+- [ ] Screenshots added
+- [ ] Code checked
+- [ ] No `.env` secrets exposed
+
+Final Git commands:
+
+```bash
+git status
+git add .
+git commit -m "Phase 3 enterprise intelligence layer completed"
+git push
+```
+
 Final GitHub commands:
 
 ```bash

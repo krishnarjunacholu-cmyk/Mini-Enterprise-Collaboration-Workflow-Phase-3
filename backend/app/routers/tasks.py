@@ -30,6 +30,12 @@ from app.services.comment_service import (
     get_task_activity,
     get_task_comments,
 )
+from app.services.audit_service import create_audit_log
+from app.services.notification_service import (
+    create_bulk_notifications,
+    create_notification,
+    unique_user_ids,
+)
 from app.services.workflow_service import (
     WORKFLOW_ERROR_MESSAGE,
     group_tasks_by_status,
@@ -137,6 +143,52 @@ def get_visible_tasks_query(current_user: User, db: Session):
     return query.filter(Task.assigned_to_id == current_user.id)
 
 
+def notify_task_status_updated(db: Session, task: Task) -> None:
+    create_bulk_notifications(
+        db=db,
+        user_ids=[task.created_by_id, task.assigned_to_id],
+        message=f"Task status updated: {task.title} is now {task.status}",
+        notification_type="task_status_updated",
+        related_entity="task",
+        related_entity_id=task.id,
+    )
+
+
+def notify_comment_added(
+    db: Session,
+    task: Task,
+    current_user: User,
+    is_internal: bool,
+) -> None:
+    if is_internal:
+        users = db.query(User).filter(User.is_active.is_(True)).all()
+        recipients = []
+        for user in users:
+            if user.id == current_user.id:
+                continue
+            if is_admin(user):
+                recipients.append(user.id)
+            elif is_manager(user) and (
+                task.created_by_id == user.id or task.assigned_to_id == user.id
+            ):
+                recipients.append(user.id)
+    else:
+        recipients = [
+            user_id
+            for user_id in unique_user_ids([task.created_by_id, task.assigned_to_id])
+            if user_id != current_user.id
+        ]
+
+    create_bulk_notifications(
+        db=db,
+        user_ids=recipients,
+        message=f"New comment added on task: {task.title}",
+        notification_type="comment_added",
+        related_entity="task",
+        related_entity_id=task.id,
+    )
+
+
 def apply_status_update(
     task: Task,
     new_status: str,
@@ -180,6 +232,14 @@ def apply_status_update(
             action="status_changed",
             details=f"Status changed from {old_status} to {new_status}",
         )
+        create_audit_log(
+            db=db,
+            user_id=current_user.id,
+            action="task_status_updated",
+            entity="task",
+            entity_id=task.id,
+        )
+        notify_task_status_updated(db, task)
 
 
 @router.post("/", response_model=TaskOut, status_code=status.HTTP_201_CREATED)
@@ -383,6 +443,15 @@ def add_task_comment(
         )
 
     comment = create_comment(db, task, current_user, comment_data)
+    db.flush()
+    create_audit_log(
+        db=db,
+        user_id=current_user.id,
+        action="comment_added",
+        entity="comment",
+        entity_id=comment.id,
+    )
+    notify_comment_added(db, task, current_user, comment.is_internal)
     db.commit()
     db.refresh(comment)
     return comment
@@ -478,6 +547,21 @@ def assign_task(
         user_id=current_user.id,
         action="task_assigned",
         details=f"Task assigned to user ID {assigned_user.id}",
+    )
+    create_audit_log(
+        db=db,
+        user_id=current_user.id,
+        action="task_assigned",
+        entity="task",
+        entity_id=task.id,
+    )
+    create_notification(
+        db=db,
+        user_id=assigned_user.id,
+        message=f"You have been assigned a new task: {task.title}",
+        notification_type="task_assigned",
+        related_entity="task",
+        related_entity_id=task.id,
     )
     db.commit()
     db.refresh(task)

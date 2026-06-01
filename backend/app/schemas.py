@@ -352,3 +352,87 @@ class ApprovalHistoryOut(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class DocumentOut(BaseModel):
+    """
+    Schema for uploaded document responses.
+    """
+    id: int
+    file_name: str
+    file_path: str
+    version: int
+    uploaded_by_id: int
+    task_id: int | None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AuditLogOut(BaseModel):
+    """
+    Schema for immutable audit log responses.
+    """
+    id: int
+    user_id: int | None
+    action: str
+    entity: str
+    entity_id: int | None
+    timestamp: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class NotificationOut(BaseModel):
+    """
+    Schema for user notification responses.
+    """
+    id: int
+    user_id: int
+    message: str
+    notification_type: str | None
+    related_entity: str | None
+    related_entity_id: int | None
+    is_read: bool
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class NotificationReadUpdate(BaseModel):
+    """
+    Schema for updating notification read state.
+    """
+    is_read: bool = True
+
+
+class AIInsightItem(BaseModel):
+    """
+    One rule-based dashboard insight.
+    """
+    title: str
+    message: str
+    type: str
+    count: int | None = None
+
+
+class AISummaryOut(BaseModel):
+    """
+    AI-style dashboard summary generated from project data.
+    """
+    summary: str
+    insights: list[AIInsightItem]
+    recommendations: list[str]
+
+
+class ActivityFeedItem(BaseModel):
+    """
+    Combined activity feed item for dashboard intelligence.
+    """
+    type: str
+    title: str
+    message: str
+    user_id: int | None
+    entity: str
+    entity_id: int | None
+    created_at: datetime

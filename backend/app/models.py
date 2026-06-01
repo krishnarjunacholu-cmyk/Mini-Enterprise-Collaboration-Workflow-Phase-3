@@ -75,6 +75,22 @@ class User(Base):
         back_populates="action_by",
         foreign_keys="ApprovalHistory.action_by_id",
     )
+    documents_uploaded = relationship(
+        "Document",
+        back_populates="uploaded_by",
+        foreign_keys="Document.uploaded_by_id",
+    )
+    audit_logs = relationship(
+        "AuditLog",
+        back_populates="user",
+        foreign_keys="AuditLog.user_id",
+    )
+    notifications = relationship(
+        "Notification",
+        back_populates="user",
+        foreign_keys="Notification.user_id",
+        cascade="all, delete-orphan",
+    )
     
     def __repr__(self):
         return f"<User(id={self.id}, email={self.email}, role={self.role})>"
@@ -125,6 +141,11 @@ class Task(Base):
     )
     activities = relationship(
         "TaskActivity",
+        back_populates="task",
+        cascade="all, delete-orphan",
+    )
+    documents = relationship(
+        "Document",
         back_populates="task",
         cascade="all, delete-orphan",
     )
@@ -266,4 +287,86 @@ class ApprovalHistory(Base):
         return (
             f"<ApprovalHistory(id={self.id}, approval_id={self.approval_id}, "
             f"action={self.action})>"
+        )
+
+
+class Document(Base):
+    """
+    Uploaded documents linked to tasks, with per-task file versioning.
+    """
+    __tablename__ = "documents"
+
+    id = Column(Integer, primary_key=True, index=True)
+    file_name = Column(String(255), nullable=False)
+    file_path = Column(String(500), nullable=False)
+    version = Column(Integer, nullable=False, default=1)
+    uploaded_by_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    task_id = Column(Integer, ForeignKey("tasks.id"), nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+
+    uploaded_by = relationship(
+        "User",
+        back_populates="documents_uploaded",
+        foreign_keys=[uploaded_by_id],
+    )
+    task = relationship("Task", back_populates="documents")
+
+    def __repr__(self):
+        return (
+            f"<Document(id={self.id}, file_name={self.file_name}, "
+            f"version={self.version})>"
+        )
+
+
+class AuditLog(Base):
+    """
+    Immutable audit trail for important system actions.
+    """
+    __tablename__ = "audit_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    action = Column(String(100), nullable=False)
+    entity = Column(String(100), nullable=False)
+    entity_id = Column(Integer, nullable=True)
+    timestamp = Column(DateTime, server_default=func.now())
+
+    user = relationship(
+        "User",
+        back_populates="audit_logs",
+        foreign_keys=[user_id],
+    )
+
+    def __repr__(self):
+        return (
+            f"<AuditLog(id={self.id}, action={self.action}, "
+            f"entity={self.entity}, entity_id={self.entity_id})>"
+        )
+
+
+class Notification(Base):
+    """
+    User-specific notification for enterprise workflow events.
+    """
+    __tablename__ = "notifications"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    message = Column(Text, nullable=False)
+    notification_type = Column(String(100), nullable=True)
+    related_entity = Column(String(100), nullable=True)
+    related_entity_id = Column(Integer, nullable=True)
+    is_read = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime, server_default=func.now())
+
+    user = relationship(
+        "User",
+        back_populates="notifications",
+        foreign_keys=[user_id],
+    )
+
+    def __repr__(self):
+        return (
+            f"<Notification(id={self.id}, user_id={self.user_id}, "
+            f"type={self.notification_type}, is_read={self.is_read})>"
         )

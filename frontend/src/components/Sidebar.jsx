@@ -1,6 +1,6 @@
 import { Link, NavLink, useNavigate } from "react-router-dom";
 
-import { canCreateTasks, clearSession } from "../utils/auth";
+import { canCreateTasks, canViewAuditLogs, clearSession } from "../utils/auth";
 
 export default function Sidebar({ user }) {
   const navigate = useNavigate();
@@ -58,6 +58,14 @@ export default function Sidebar({ user }) {
         >
           Create Approval
         </NavLink>
+        {canViewAuditLogs(user) && (
+          <NavLink
+            className={({ isActive }) => `sidebar-link ${isActive ? "sidebar-link-active" : ""}`}
+            to="/audit-logs"
+          >
+            Audit Logs
+          </NavLink>
+        )}
       </nav>
 
       <div className="absolute bottom-5 left-4 right-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 shadow-sm">

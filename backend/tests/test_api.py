@@ -3,6 +3,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.routers import documents
 from app.database import Base, get_db
 from app.main import app
 
@@ -746,3 +747,303 @@ def test_day_4_dashboard_routes_are_in_openapi():
     assert "/dashboard/priority-distribution" in schema["paths"]
     assert "/dashboard/approval-summary" in schema["paths"]
     assert "/dashboard/recent-activity" in schema["paths"]
+
+
+def test_document_upload_list_download_and_audit_logs(monkeypatch, tmp_path):
+    monkeypatch.setattr(documents, "UPLOAD_DIR", tmp_path)
+
+    admin = register_user("docs-admin@example.com", role="admin").json()
+    employee = register_user("docs-employee@example.com").json()
+    other_employee = register_user("docs-other@example.com").json()
+
+    admin_headers = auth_headers("docs-admin@example.com")
+    employee_headers = auth_headers("docs-employee@example.com")
+    other_employee_headers = auth_headers("docs-other@example.com")
+
+    task = create_task(admin_headers, assigned_to_id=employee["id"]).json()
+    task_id = task["id"]
+
+    upload = client.post(
+        "/documents/upload",
+        data={"task_id": str(task_id)},
+        files={"file": ("plan.txt", b"document contents", "text/plain")},
+        headers=employee_headers,
+    )
+    assert upload.status_code == 201
+    document = upload.json()
+    assert document["file_name"] == "plan.txt"
+    assert document["version"] == 1
+    assert document["uploaded_by_id"] == employee["id"]
+    assert document["task_id"] == task_id
+
+    second_upload = client.post(
+        "/documents/upload",
+        data={"task_id": str(task_id)},
+        files={"file": ("plan.txt", b"updated contents", "text/plain")},
+        headers=employee_headers,
+    )
+    assert second_upload.status_code == 201
+    assert second_upload.json()["version"] == 2
+
+    listed = client.get(f"/documents/task/{task_id}", headers=employee_headers)
+    assert listed.status_code == 200
+    assert [item["version"] for item in listed.json()] == [2, 1]
+
+    forbidden_list = client.get(
+        f"/documents/task/{task_id}",
+        headers=other_employee_headers,
+    )
+    assert forbidden_list.status_code == 403
+
+    downloaded = client.get(f"/documents/{document['id']}", headers=employee_headers)
+    assert downloaded.status_code == 200
+    assert downloaded.content == b"document contents"
+
+    employee_audit_logs = client.get("/audit-logs/", headers=employee_headers)
+    assert employee_audit_logs.status_code == 403
+    assert employee_audit_logs.json()["detail"] == "Only admins can view audit logs"
+
+    audit_logs = client.get("/audit-logs/", headers=admin_headers)
+    assert audit_logs.status_code == 200
+    actions = [item["action"] for item in audit_logs.json()]
+    assert "document_uploaded" in actions
+    assert "document_downloaded" in actions
+
+
+def test_document_upload_validation_and_openapi(monkeypatch, tmp_path):
+    monkeypatch.setattr(documents, "UPLOAD_DIR", tmp_path)
+
+    register_user("docs-validation-admin@example.com", role="admin")
+    headers = auth_headers("docs-validation-admin@example.com")
+
+    unsupported = client.post(
+        "/documents/upload",
+        files={"file": ("script.exe", b"bad", "application/octet-stream")},
+        headers=headers,
+    )
+    assert unsupported.status_code == 400
+    assert unsupported.json()["detail"] == "Unsupported file type"
+
+    missing_task = client.post(
+        "/documents/upload",
+        data={"task_id": "999"},
+        files={"file": ("notes.txt", b"contents", "text/plain")},
+        headers=headers,
+    )
+    assert missing_task.status_code == 404
+    assert missing_task.json()["detail"] == "Task not found"
+
+    large_file = client.post(
+        "/documents/upload",
+        files={"file": ("large.txt", b"a" * (10 * 1024 * 1024 + 1), "text/plain")},
+        headers=headers,
+    )
+    assert large_file.status_code == 400
+    assert large_file.json()["detail"] == "File size exceeds 10 MB limit"
+
+    schema = client.get("/openapi.json").json()
+    assert "/documents/upload" in schema["paths"]
+    assert "/documents/task/{task_id}" in schema["paths"]
+    assert "/documents/{document_id}" in schema["paths"]
+    assert "/audit-logs/" in schema["paths"]
+
+
+def test_notifications_are_user_specific_and_markable(monkeypatch, tmp_path):
+    monkeypatch.setattr(documents, "UPLOAD_DIR", tmp_path)
+
+    admin = register_user("notify-admin@example.com", role="admin").json()
+    manager = register_user("notify-manager@example.com", role="manager").json()
+    employee = register_user("notify-employee@example.com").json()
+
+    admin_headers = auth_headers("notify-admin@example.com")
+    manager_headers = auth_headers("notify-manager@example.com")
+    employee_headers = auth_headers("notify-employee@example.com")
+
+    task = create_task(manager_headers).json()
+    task_id = task["id"]
+
+    assigned = client.patch(
+        f"/tasks/{task_id}/assign",
+        json={"assigned_to_id": employee["id"]},
+        headers=manager_headers,
+    )
+    assert assigned.status_code == 200
+
+    employee_notifications = client.get("/notifications/", headers=employee_headers)
+    assert employee_notifications.status_code == 200
+    employee_messages = [item["message"] for item in employee_notifications.json()]
+    assert any("You have been assigned a new task" in msg for msg in employee_messages)
+
+    unread = client.get("/notifications/unread-count", headers=employee_headers)
+    assert unread.status_code == 200
+    assert unread.json()["unread_count"] >= 1
+
+    notification_id = employee_notifications.json()[0]["id"]
+    forbidden = client.patch(
+        f"/notifications/{notification_id}/read",
+        headers=manager_headers,
+    )
+    assert forbidden.status_code == 403
+    assert forbidden.json()["detail"] == "You do not have permission to access this notification"
+
+    marked = client.patch(
+        f"/notifications/{notification_id}/read",
+        headers=employee_headers,
+    )
+    assert marked.status_code == 200
+    assert marked.json()["is_read"] is True
+
+    read_all = client.patch("/notifications/read-all", headers=employee_headers)
+    assert read_all.status_code == 200
+    assert read_all.json()["message"] == "All notifications marked as read"
+
+    employee_unread_after = client.get(
+        "/notifications/unread-count",
+        headers=employee_headers,
+    )
+    assert employee_unread_after.status_code == 200
+    assert employee_unread_after.json()["unread_count"] == 0
+
+    client.patch(
+        f"/tasks/{task_id}/status",
+        json={"status": "in_progress", "comment": "Started"},
+        headers=employee_headers,
+    )
+    client.post(
+        f"/tasks/{task_id}/comments",
+        json={"content": "Notification test comment", "is_internal": False},
+        headers=manager_headers,
+    )
+    client.post(
+        "/documents/upload",
+        data={"task_id": str(task_id)},
+        files={"file": ("notify.txt", b"contents", "text/plain")},
+        headers=employee_headers,
+    )
+
+    manager_notifications = client.get("/notifications/", headers=manager_headers)
+    assert manager_notifications.status_code == 200
+    manager_types = {item["notification_type"] for item in manager_notifications.json()}
+    assert "task_status_updated" in manager_types
+    assert "document_uploaded" in manager_types
+
+    employee_notifications = client.get("/notifications/", headers=employee_headers)
+    employee_types = {item["notification_type"] for item in employee_notifications.json()}
+    assert "comment_added" in employee_types
+
+    approval = create_approval(employee_headers, "Notification approval").json()
+    manager_notifications = client.get("/notifications/", headers=manager_headers)
+    assert any(
+        item["notification_type"] == "approval_submitted"
+        and item["related_entity_id"] == approval["id"]
+        for item in manager_notifications.json()
+    )
+
+    action = client.patch(
+        f"/approvals/{approval['id']}/action",
+        json={"action": "reject", "comment": "Needs changes"},
+        headers=manager_headers,
+    )
+    assert action.status_code == 200
+
+    employee_notifications = client.get("/notifications/", headers=employee_headers)
+    assert any(
+        item["notification_type"] == "approval_action"
+        and item["related_entity_id"] == approval["id"]
+        for item in employee_notifications.json()
+    )
+
+    admin_notifications = client.get("/notifications/", headers=admin_headers)
+    assert admin_notifications.status_code == 200
+    assert all(item["user_id"] == admin["id"] for item in admin_notifications.json())
+
+
+def test_day_2_notification_routes_are_in_openapi():
+    schema = client.get("/openapi.json").json()
+    assert "/notifications/" in schema["paths"]
+    assert "/notifications/unread-count" in schema["paths"]
+    assert "/notifications/{notification_id}/read" in schema["paths"]
+    assert "/notifications/read-all" in schema["paths"]
+
+
+def test_ai_summary_and_activity_feed_are_role_aware(monkeypatch, tmp_path):
+    monkeypatch.setattr(documents, "UPLOAD_DIR", tmp_path)
+
+    register_user("ai-admin@example.com", role="admin")
+    manager = register_user("ai-manager@example.com", role="manager").json()
+    employee = register_user("ai-employee@example.com").json()
+    other_employee = register_user("ai-other@example.com").json()
+
+    admin_headers = auth_headers("ai-admin@example.com")
+    manager_headers = auth_headers("ai-manager@example.com")
+    employee_headers = auth_headers("ai-employee@example.com")
+
+    manager_task = client.post(
+        "/tasks/",
+        json={
+            "title": "AI high priority delayed task",
+            "description": "Needs attention.",
+            "status": "todo",
+            "priority": "high",
+            "due_date": "2020-01-01T09:00:00",
+        },
+        headers=manager_headers,
+    ).json()
+    client.patch(
+        f"/tasks/{manager_task['id']}/assign",
+        json={"assigned_to_id": employee["id"]},
+        headers=manager_headers,
+    )
+    create_task(admin_headers, assigned_to_id=other_employee["id"])
+    client.post(
+        f"/tasks/{manager_task['id']}/comments",
+        json={"content": "AI summary comment", "is_internal": False},
+        headers=employee_headers,
+    )
+    client.post(
+        "/documents/upload",
+        data={"task_id": str(manager_task["id"])},
+        files={"file": ("ai-notes.txt", b"ai contents", "text/plain")},
+        headers=employee_headers,
+    )
+    approval = create_approval(employee_headers, "AI approval").json()
+
+    employee_summary = client.get("/dashboard/ai-summary", headers=employee_headers)
+    assert employee_summary.status_code == 200
+    employee_data = employee_summary.json()
+    assert "summary" in employee_data
+    assert any(item["title"] == "Delayed Tasks" for item in employee_data["insights"])
+    assert any(item["title"] == "High Priority Attention" for item in employee_data["insights"])
+    assert any(item["title"] == "Unread Notifications" for item in employee_data["insights"])
+    assert employee_data["recommendations"]
+
+    manager_summary = client.get("/dashboard/ai-summary", headers=manager_headers)
+    assert manager_summary.status_code == 200
+    assert any(
+        item["title"] == "Pending Approvals"
+        for item in manager_summary.json()["insights"]
+    )
+
+    admin_summary = client.get("/dashboard/ai-summary", headers=admin_headers)
+    assert admin_summary.status_code == 200
+    assert any(item["title"] == "Audit Activity" for item in admin_summary.json()["insights"])
+
+    employee_feed = client.get("/dashboard/activity-feed", headers=employee_headers)
+    assert employee_feed.status_code == 200
+    employee_feed_items = employee_feed.json()
+    assert any(item["type"] == "comment" for item in employee_feed_items)
+    assert any(item["type"] == "document" for item in employee_feed_items)
+    assert any(
+        item["entity"] == "approval" and item["entity_id"] == approval["id"]
+        for item in employee_feed_items
+    )
+
+    admin_feed = client.get("/dashboard/activity-feed", headers=admin_headers)
+    assert admin_feed.status_code == 200
+    assert any(item["type"] == "audit_log" for item in admin_feed.json())
+
+
+def test_day_3_dashboard_intelligence_routes_are_in_openapi():
+    schema = client.get("/openapi.json").json()
+    assert "/dashboard/ai-summary" in schema["paths"]
+    assert "/dashboard/activity-feed" in schema["paths"]

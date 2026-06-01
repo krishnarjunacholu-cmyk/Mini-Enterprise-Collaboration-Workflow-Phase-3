@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 
 import ApprovalHistory from "./pages/ApprovalHistory";
 import Approvals from "./pages/Approvals";
+import AuditLogs from "./pages/AuditLogs";
 import CreateApproval from "./pages/CreateApproval";
 import ProtectedRoute from "./components/ProtectedRoute";
 import CreateTask from "./pages/CreateTask";
@@ -35,6 +36,7 @@ export default function App() {
         <Route path="/approvals" element={<Approvals />} />
         <Route path="/approvals/create" element={<CreateApproval />} />
         <Route path="/approvals/:id/history" element={<ApprovalHistory />} />
+        <Route path="/audit-logs" element={<AuditLogs />} />
       </Route>
       <Route path="*" element={<DefaultRoute />} />
     </Routes>

@@ -35,3 +35,7 @@ export function canAssignTasks(user) {
 export function canDeleteTasks(user) {
   return user?.role === "admin" || user?.role === "manager";
 }
+
+export function canViewAuditLogs(user) {
+  return user?.role === "admin";
+}

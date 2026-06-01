@@ -5,6 +5,8 @@ venv/
 .venv/
 backend/venv/
 backend/.venv/
+backend/uploads/documents/*
+!backend/uploads/documents/.gitkeep
 __pycache__/
 *.pyc
 *.py[cod]

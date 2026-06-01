@@ -11,7 +11,18 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies import get_current_user, is_admin, is_employee, is_manager
-from app.models import Approval, ApprovalHistory, Comment, Task, TaskActivity, User
+from app.models import (
+    Approval,
+    ApprovalHistory,
+    Comment,
+    Document,
+    Notification,
+    Task,
+    TaskActivity,
+    User,
+)
+from app.schemas import ActivityFeedItem, AISummaryOut
+from app.services.ai_insight_service import generate_ai_summary, get_activity_feed
 
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
@@ -100,6 +111,29 @@ def total_visible_comments(db: Session, user: User) -> int:
     return query.scalar() or 0
 
 
+def total_visible_documents(db: Session, user: User) -> int:
+    return (
+        db.query(func.count(Document.id))
+        .filter(
+            or_(
+                Document.task_id.in_(visible_task_ids_query(user)),
+                Document.uploaded_by_id == user.id,
+            )
+        )
+        .scalar()
+        or 0
+    )
+
+
+def total_unread_notifications(db: Session, user: User) -> int:
+    return (
+        db.query(func.count(Notification.id))
+        .filter(Notification.user_id == user.id, Notification.is_read.is_(False))
+        .scalar()
+        or 0
+    )
+
+
 @router.get("/summary")
 def get_dashboard_summary(
     db: Session = Depends(get_db),
@@ -123,6 +157,8 @@ def get_dashboard_summary(
         "rejected_approvals": approvals["rejected"],
         "hold_approvals": approvals["hold"],
         "total_comments": total_visible_comments(db, current_user),
+        "total_documents": total_visible_documents(db, current_user),
+        "unread_notifications": total_unread_notifications(db, current_user),
     }
 
 
@@ -208,3 +244,26 @@ def get_recent_activity(
         return item["created_at"] or datetime.min
 
     return sorted(items, key=sort_key, reverse=True)[:safe_limit]
+
+
+@router.get("/ai-summary", response_model=AISummaryOut)
+def get_ai_summary(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Return role-aware AI-style workflow insights generated from project data.
+    """
+    return generate_ai_summary(db, current_user)
+
+
+@router.get("/activity-feed", response_model=list[ActivityFeedItem])
+def get_dashboard_activity_feed(
+    limit: int = 15,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Return a combined role-aware activity feed for the dashboard.
+    """
+    return get_activity_feed(db, current_user, limit)

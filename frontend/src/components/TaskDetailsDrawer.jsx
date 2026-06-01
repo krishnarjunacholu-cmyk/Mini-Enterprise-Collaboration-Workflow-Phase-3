@@ -5,6 +5,7 @@ import PriorityBadge from "./PriorityBadge";
 import StatusBadge from "./StatusBadge";
 import TaskActivity from "./TaskActivity";
 import TaskComments from "./TaskComments";
+import TaskDocuments from "./TaskDocuments";
 import TaskStatusHistory from "./TaskStatusHistory";
 import { canAssignTasks, canDeleteTasks } from "../utils/auth";
 
@@ -135,6 +136,7 @@ export default function TaskDetailsDrawer({
           </section>
 
           <TaskComments taskId={task.id} user={currentUser} />
+          <TaskDocuments taskId={task.id} />
           <TaskStatusHistory taskId={task.id} />
           <TaskActivity taskId={task.id} />
         </div>

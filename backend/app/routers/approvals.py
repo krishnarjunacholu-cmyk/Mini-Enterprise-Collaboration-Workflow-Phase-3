@@ -16,6 +16,8 @@ from app.schemas import (
     ApprovalHistoryOut,
     ApprovalOut,
 )
+from app.services.audit_service import create_audit_log
+from app.services.notification_service import create_bulk_notifications, create_notification
 
 
 router = APIRouter(prefix="/approvals", tags=["Approvals"])
@@ -119,6 +121,20 @@ def create_approval(
         user_id=current_user.id,
         action="submitted",
         comment="Approval request submitted",
+    )
+    manager_ids = [
+        user.id
+        for user in db.query(User)
+        .filter(User.role == "manager", User.is_active.is_(True))
+        .all()
+    ]
+    create_bulk_notifications(
+        db=db,
+        user_ids=manager_ids,
+        message=f"New approval request submitted: {approval.title}",
+        notification_type="approval_submitted",
+        related_entity="approval",
+        related_entity_id=approval.id,
     )
 
     db.commit()
@@ -232,6 +248,21 @@ def act_on_approval(
         user_id=current_user.id,
         action=action,
         comment=comment,
+    )
+    create_audit_log(
+        db=db,
+        user_id=current_user.id,
+        action="approval_action",
+        entity="approval",
+        entity_id=approval.id,
+    )
+    create_notification(
+        db=db,
+        user_id=approval.requested_by_id,
+        message=f"Your approval request '{approval.title}' was {action}",
+        notification_type="approval_action",
+        related_entity="approval",
+        related_entity_id=approval.id,
     )
     db.commit()
     db.refresh(approval)

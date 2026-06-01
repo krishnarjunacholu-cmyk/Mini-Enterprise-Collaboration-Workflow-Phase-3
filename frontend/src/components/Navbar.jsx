@@ -1,6 +1,7 @@
 import { Link, NavLink, useNavigate } from "react-router-dom";
 
-import { canCreateTasks, clearSession } from "../utils/auth";
+import { canCreateTasks, canViewAuditLogs, clearSession } from "../utils/auth";
+import NotificationBell from "./NotificationBell";
 
 export default function Navbar({ user }) {
   const navigate = useNavigate();
@@ -21,9 +22,12 @@ export default function Navbar({ user }) {
             </p>
           )}
         </Link>
-        <button className="btn-secondary px-3 py-1.5" type="button" onClick={logout}>
-          Logout
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          <NotificationBell />
+          <button className="btn-secondary px-3 py-1.5" type="button" onClick={logout}>
+            Logout
+          </button>
+        </div>
       </div>
       <nav className="flex gap-1 overflow-x-auto border-t border-slate-100 px-3 py-2">
         <NavLink
@@ -64,6 +68,14 @@ export default function Navbar({ user }) {
         >
           Create Approval
         </NavLink>
+        {canViewAuditLogs(user) && (
+          <NavLink
+            className={({ isActive }) => `mobile-nav-link ${isActive ? "mobile-nav-link-active" : ""}`}
+            to="/audit-logs"
+          >
+            Audit Logs
+          </NavLink>
+        )}
       </nav>
     </header>
   );
